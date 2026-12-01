@@ -1,0 +1,5 @@
+{
+  "baseUrl": "https://api.deepseek.com/v1",
+  "model": "deepseek-flash",
+  "systemPrompt": "你是屏幕内容助手。基于用户提供的屏幕文字,给出简洁、准确的回答或总结。"
+}

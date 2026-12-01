@@ -1,0 +1,374 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<title>同步答题 · 面试助手</title>
+<style>
+:root { color-scheme:light; --ink:#182c28; --sub:#50675e; --line:#c6d0c5; --paper:#f5f4ec; --accent:#14694e; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.65 "Source Sans 3","PingFang SC","Microsoft YaHei",sans-serif; }
+main { max-width:50rem; margin:auto; padding: max(1.25rem,env(safe-area-inset-top)) clamp(1.15rem,5vw,3rem) 3rem; }
+header { display:flex; align-items:center; justify-content:space-between; border-bottom:1px solid var(--ink); padding-bottom:.75rem; flex-wrap:wrap; gap:.5rem; font-weight:650; }
+#connection { font: .83rem/1.5 "IBM Plex Mono","PingFang SC",sans-serif; color:var(--sub); }
+h1,h2,p { margin:0; }
+h1 { font:600 clamp(2rem,6vw,3.8rem)/1.25 "Spectral","Songti SC","STSong",serif; letter-spacing:-.04em; margin:2.3rem 0 1.4rem; }
+h2,label { display:block; font-size:.87rem; font-weight:650; color:var(--sub); margin-bottom:.5rem; }
+#inputTools { margin:1rem 0; border-top:1px solid var(--line); padding-top:.75rem; }
+#inputTools summary { cursor:pointer; font-weight:600; color:var(--accent); }
+#draft { width:100%; font:inherit; min-height:4rem; padding:.6rem; margin:.5rem 0; box-sizing:border-box; }
+#inputTools label { margin-top:.7rem; }
+#inputTools input[type=file] { width:100%; border:0; background:transparent; padding:0; letter-spacing:normal; min-height:1.7rem; }
+fieldset { margin:0; padding:0; border:0; }
+input,button,select { font: inherit; min-height:2.8rem; border-radius:.4rem; }
+input { width: min(100%,20rem); border:1px solid var(--line); padding:.55rem .8rem; background:white; color:var(--ink); letter-spacing:.12em; }
+button { padding:.45rem 1.05rem; border:1px solid var(--accent); background:var(--accent); color:white; font-weight:600; cursor:pointer; }
+button:disabled { opacity:.55; cursor:default; }
+.tools select, #history { background:var(--paper); border:1px solid var(--line); color:var(--ink); padding:.35rem .6rem; max-width:100%; }
+#navigation { margin:1rem 0; }
+#navigation label, .tools label { margin:0; }
+#history { flex:1 1 11rem; min-width:0; }
+.tools button { background:transparent; color:var(--accent); }
+.row,.tools { display:flex; align-items:center; flex-wrap:wrap; gap:.6rem; }
+#hint,#feedback { color:var(--sub); font-size:.9rem; margin-top:.65rem; }
+#status { color:var(--accent); font-weight:650; }
+article { margin:1.3rem 0 1.7rem; padding-top:1.25rem; border-top:1px solid var(--line); }
+.text { white-space:pre-wrap; overflow-wrap:anywhere; }
+#question { font-size:1.04rem; }
+#answer { font-size:clamp(1.08rem,3vw,1.23rem); line-height:1.85; }
+[hidden] { display:none !important; }
+:focus-visible { outline:3px solid #aa703c; outline-offset:3px; }
+</style>
+<main>
+<header><span>面试助手</span><span id="connection" role="status">等待配对</span></header>
+<section id="pairing"><h1>连接主机</h1>
+<form id="form"><fieldset><label for="code">输入主机显示的 8 位配对码</label><div class="row">
+<input id="code" type="text" minlength="8" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" required>
+<button type="submit" id="pair">配对</button></div></fieldset></form><p id="hint" role="status"></p></section>
+<section id="session" hidden><h1>同步答题</h1><p id="status" role="status"></p>
+<div id="navigation" hidden><div class="tools"><label for="history">本次问答</label><select id="history"></select><button id="pin" type="button" aria-pressed="false">固定此题</button></div><div class="tools"><button id="previous" type="button">上一题</button><button id="next" type="button">下一题</button></div></div>
+<article><h2>问题</h2><div class="text" id="question"></div></article>
+<article><h2>参考回答</h2><div class="text" id="answer"></div></article>
+<div class="tools"><button id="read" type="button" hidden>朗读回答</button><button id="pause" type="button" hidden>暂停</button><label id="rateLabel" for="rate" hidden>语速</label><select id="rate" hidden><option value="0.8">0.8×</option><option value="1" selected>1.0×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option></select><button id="capture" type="button" hidden>请求主机截图答题</button><button id="leave" type="button">断开连接</button></div>
+<details id="inputTools" hidden><summary>向主机提问</summary>
+<fieldset id="submitControls">
+<label for="draft">文字题目</label><textarea id="draft" maxlength="8000" rows="2"></textarea>
+<button id="sendText" type="button">提交文字</button>
+<label for="voiceFile">录音文件（最长 90 秒）</label><input id="voiceFile" type="file" accept="audio/*,.m4a,.wav">
+<div class="tools"><button id="recordAudio" type="button">使用手机录音</button><button id="sendAudio" type="button">提交录音</button></div>
+<input id="audioCamera" type="file" accept="audio/*" capture hidden>
+<label for="photoFile">题目图片（JPEG 或 PNG，最大 6 MiB）</label><input id="photoFile" type="file" accept="image/jpeg,image/png">
+<div class="tools"><button id="takePhoto" type="button">拍照</button><button id="sendPhoto" type="button">提交题图</button></div>
+<input id="photoCamera" type="file" accept="image/jpeg,image/png" capture="environment" hidden>
+<span id="chosen" role="status"></span></fieldset></details>
+<details><summary>页面快捷键</summary><p>← 或 ↑ 上一题，→ 或 ↓ 下一题，F 固定或跟随，空格朗读或暂停。</p></details>
+<p id="feedback" role="status"></p></section>
+</main>
+<script>
+'use strict';
+const id = name => document.getElementById(name);
+const connection = id('connection'), hint = id('hint'), feedback = id('feedback');
+let token = '';
+try { token = sessionStorage.getItem('pairedSession') || ''; } catch {}
+let timer, tag = '', answer = '', speaking = false, generation = 0, captureEnabled = false, capturing = false;
+let controlCursor = -1;
+let inputEnabled = false, sending = false, inputVersion = 0;
+let audioFile, photoFile;
+function resetInput() {
+  inputVersion++;
+  sending = false;
+  inputEnabled = false;
+  audioFile = photoFile = null;
+  id('inputTools').hidden = true;
+  for (const name of ['draft','voiceFile','photoFile','audioCamera','photoCamera']) id(name).value = '';
+  id('chosen').textContent = '';
+}
+const speech = window.speechSynthesis;
+const turns = [];
+let position = -1, pinned = false, voiceSession = 0;
+function renderTurn() {
+  const turn = turns[position];
+  id('question').textContent = turn?.question || '等待问题…';
+  answer = turn?.answer || '';
+  id('answer').textContent = answer || '等待回答…';
+  id('read').hidden = id('rate').hidden = id('rateLabel').hidden = !speech || !answer;
+  id('navigation').hidden = !turns.length;
+  id('history').value = String(position);
+  id('previous').disabled = position <= 0;
+  id('next').disabled = position >= turns.length - 1;
+  id('pin').setAttribute('aria-pressed', String(pinned));
+  id('pin').textContent = pinned ? '跟随主机' : '固定此题';
+}
+function trackTurn(data) {
+  const previous = turns.at(-1);
+  if (data.question && (!previous || previous.question !== data.question || previous.turn !== data.turn)) {
+    turns.push({ question:data.question, answer:data.answer, turn:data.turn });
+    if (turns.length > 50) {
+      // Keep the pinned entry while trimming the oldest other question.
+      const remove = pinned && position === 0 ? 1 : 0;
+      turns.splice(remove, 1);
+      if (position > remove) position--;
+    }
+    if (!pinned) { stopReading(); position = turns.length - 1; }
+    const history = id('history');
+    history.replaceChildren();
+    turns.forEach((item, index) => {
+      const option = document.createElement('option');
+      option.value = String(index);
+      option.textContent = (index + 1) + ' · ' + item.question.slice(0, 32);
+      history.appendChild(option);
+    });
+  } else if (previous && previous.question === data.question) {
+    previous.answer = data.answer;
+  }
+  renderTurn();
+  if (!data.question && !pinned) {
+    stopReading();
+    answer = '';
+    id('question').textContent = '等待问题…';
+    id('answer').textContent = '等待回答…';
+    id('read').hidden = id('rate').hidden = id('rateLabel').hidden = true;
+  }
+}
+function selectTurn(index) {
+  if (!turns[index]) return;
+  stopReading();
+  position = index;
+  pinned = true;
+  renderTurn();
+}
+id('history').addEventListener('change', () => selectTurn(Number(id('history').value)));
+id('previous').addEventListener('click', () => selectTurn(position - 1));
+id('next').addEventListener('click', () => selectTurn(position + 1));
+id('pin').addEventListener('click', () => {
+  pinned = !pinned;
+  if (!pinned) { stopReading(); position = turns.length - 1; }
+  renderTurn();
+});
+function stopReading() {
+  speaking = false;
+  voiceSession++;
+  id('pause').hidden = true;
+  if (speech) speech.cancel();
+  id('read').textContent = '朗读回答';
+}
+function setToken(value) {
+  clearTimeout(timer);
+  generation++;
+  token = value;
+  tag = '';
+  turns.length = 0;
+  controlCursor = -1;
+  position = -1;
+  pinned = false;
+  renderTurn();
+  answer = '';
+  captureEnabled = false;
+  capturing = false;
+  resetInput();
+  stopReading();
+  try {
+    if (value) sessionStorage.setItem('pairedSession', value);
+    else sessionStorage.removeItem('pairedSession');
+  } catch {}
+  id('pairing').hidden = !!value;
+  id('session').hidden = !value;
+  for (const name of ['status','question','answer','feedback']) id(name).textContent = '';
+  id('capture').hidden = id('read').hidden = true;
+  connection.textContent = value ? '正在连接…' : '等待配对';
+  if (value) poll(generation);
+}
+async function request(path, options) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 12000);
+  try { return await fetch(path, { ...options, signal:controller.signal }); }
+  finally { clearTimeout(timeout); }
+}
+async function poll(current) {
+  try {
+    const res = await request('/snapshot', { headers: { Authorization:'Bearer ' + token, 'If-None-Match':tag, 'X-Control-Cursor':String(controlCursor) } });
+    if (current !== generation) return;
+    if (res.status === 401) { setToken(''); hint.textContent = '会话已结束，请重新配对。'; return; }
+    if (res.status !== 304) {
+      if (!res.ok) throw Error();
+      const data = await res.json();
+      if (current !== generation) return;
+      tag = res.headers.get('ETag') || '';
+      id('status').textContent = data.status || '等待主机提问';
+      trackTurn(data);
+      for (const command of data.controls || []) {
+        if (command.seq > controlCursor) applyControl(command.action);
+      }
+      controlCursor = data.controlCursor;
+      captureEnabled = data.allowCapture;
+      if (inputEnabled && !data.allowInput) resetInput();
+      inputEnabled = data.allowInput;
+      id('inputTools').hidden = !inputEnabled;
+    }
+    id('capture').hidden = !captureEnabled;
+    id('capture').disabled = capturing;
+    id('submitControls').disabled = sending;
+    connection.textContent = '已连接主机';
+  } catch {
+    if (current !== generation) return;
+    connection.textContent = '连接中断，正在重试…';
+    id('submitControls').disabled = true;
+    id('capture').disabled = true;
+  }
+  if (current === generation) timer = setTimeout(() => poll(current), document.hidden ? 4000 : 850);
+}
+id('form').addEventListener('submit', async e => {
+  e.preventDefault();
+  id('pair').disabled = true;
+  hint.textContent = '';
+  try {
+    const res = await request('/pair', { method:'POST', headers:{ 'Content-Type':'text/plain' }, body:id('code').value.trim() });
+    if (res.status === 429) throw Error('尝试次数过多，请稍后再试。');
+    if (!res.ok) throw Error('配对失败，请核对主机当前的配对码。');
+    const data = await res.json();
+    id('code').value = '';
+    setToken(data.token);
+  } catch (error) { hint.textContent = error.message || '连接失败，请检查网络。'; }
+  finally { id('pair').disabled = false; }
+});
+const maxUpload = 6 * 1024 * 1024;
+async function wavFor(file) {
+  if (!file || !file.size) throw Error('请选择录音文件。');
+  if (file.size > 16 * 1024 * 1024) throw Error('录音文件超过 16 MiB，请先裁剪。');
+  const source = await file.arrayBuffer();
+  const context = new OfflineAudioContext(1, 1, 16000);
+  let decoded;
+  try { decoded = await context.decodeAudioData(source); }
+  catch { throw Error('浏览器无法解码此录音，请选择 WAV、MP3 或 M4A 文件。'); }
+  if (decoded.duration > 90) throw Error('录音最长 90 秒，请先裁剪。');
+  const samples = decoded.length;
+  const out = new ArrayBuffer(44 + samples * 2);
+  const view = new DataView(out);
+  function ascii(offset, text) {
+    for (let i=0;i<text.length;i++) view.setUint8(offset+i, text.charCodeAt(i));
+  }
+  ascii(0,'RIFF'); view.setUint32(4,36+samples*2,true); ascii(8,'WAVE'); ascii(12,'fmt ');
+  view.setUint32(16,16,true); view.setUint16(20,1,true); view.setUint16(22,1,true);
+  view.setUint32(24,decoded.sampleRate,true); view.setUint32(28,decoded.sampleRate*2,true);
+  view.setUint16(32,2,true); view.setUint16(34,16,true); ascii(36,'data'); view.setUint32(40,samples*2,true);
+  const channels = Array.from({length:decoded.numberOfChannels}, (_,i) => decoded.getChannelData(i));
+  for (let i=0;i<samples;i++) {
+    let sum = 0;
+    for (const channel of channels) sum += channel[i];
+    const value = Math.max(-1, Math.min(1,sum / channels.length));
+    view.setInt16(44 + i*2, value < 0 ? value*32768 : value*32767, true);
+  }
+  return new Blob([out], {type:'audio/wav'});
+}
+for (const name of ['voiceFile','audioCamera','photoFile','photoCamera']) {
+  id(name).addEventListener('change', () => {
+    const file = id(name).files[0];
+    if (!file) return;
+    if (name === 'voiceFile' || name === 'audioCamera') audioFile = file;
+    else photoFile = file;
+    id('chosen').textContent = '已选择：' + file.name;
+  });
+}
+id('recordAudio').addEventListener('click', () => id('audioCamera').click());
+id('takePhoto').addEventListener('click', () => id('photoCamera').click());
+async function submitInput(route) {
+  if (!inputEnabled || sending) return;
+  const version = inputVersion;
+  sending = true;
+  id('submitControls').disabled = true;
+  try {
+    let body, type;
+    if (route === 'question') {
+      body = id('draft').value.trim();
+      if (!body) throw Error('请输入题目。');
+      type = 'text/plain';
+    } else if (route === 'audio') {
+      feedback.textContent = '正在准备录音…';
+      body = await wavFor(audioFile);
+      type = 'audio/wav';
+    } else {
+      if (!photoFile) throw Error('请先选择或拍摄题图。');
+      if (!['image/jpeg','image/png'].includes(photoFile.type) || photoFile.size > maxUpload)
+        throw Error('请选择 6 MiB 内的 JPEG 或 PNG 图片。');
+      body = photoFile; type = photoFile.type;
+    }
+    if (version !== inputVersion || !inputEnabled) return;
+    feedback.textContent = '正在提交…';
+    const reply = await request('/' + route, { method:'POST', headers:{ Authorization:'Bearer '+token, 'Content-Type':type }, body });
+    if (version !== inputVersion) return;
+    if (reply.status === 429) throw Error('主机正忙，请稍后重试。');
+    if (reply.status === 413 || reply.status === 415) throw Error('主机无法接收此文件，请检查大小和格式。');
+    if (reply.status !== 202) throw Error('主机未接受请求，请检查提交权限。');
+    feedback.textContent = '主机已接收，等待回答。';
+  } catch (error) {
+    if (version === inputVersion) feedback.textContent = error.message || '提交失败，请稍后重试。';
+  } finally {
+    if (version === inputVersion) { sending = false; id('submitControls').disabled = false; }
+  }
+}
+id('sendText').addEventListener('click', () => submitInput('question'));
+id('sendAudio').addEventListener('click', () => submitInput('audio'));
+id('sendPhoto').addEventListener('click', () => submitInput('image'));
+id('capture').addEventListener('click', async () => {
+  if (capturing || !captureEnabled) return;
+  const current = generation;
+  capturing = true;
+  id('capture').disabled = true;
+  feedback.textContent = '已请求主机截图…';
+  try {
+    const res = await request('/capture', { method:'POST', headers:{ Authorization:'Bearer ' + token } });
+    if (current !== generation) return;
+    feedback.textContent = res.ok ? '主机已接受请求。' : res.status === 429 ? '主机正忙，请稍后重试。' : '主机未接受请求。';
+  } catch { if (current === generation) feedback.textContent = '未收到主机确认。'; }
+  finally { if (current === generation) { capturing = false; id('capture').disabled = false; } }
+});
+id('read').addEventListener('click', () => {
+  if (speaking) { stopReading(); return; }
+  if (!speech || !answer) return;
+  const utterance = new SpeechSynthesisUtterance(answer);
+  utterance.lang = 'zh-CN';
+  utterance.rate = Number(id('rate').value);
+  const current = ++voiceSession;
+  utterance.onend = utterance.onerror = () => {
+    if (current !== voiceSession) return;
+    speaking = false;
+    id('read').textContent = '朗读回答';
+    id('pause').hidden = true;
+  };
+  id('pause').hidden = false;
+  id('pause').textContent = '暂停';
+  speaking = true;
+  id('read').textContent = '停止朗读';
+  speech.speak(utterance);
+});
+id('pause').addEventListener('click', () => {
+  if (!speaking || !speech) return;
+  if (speech.paused) { speech.resume(); id('pause').textContent = '暂停'; }
+  else { speech.pause(); id('pause').textContent = '继续'; }
+});
+function applyControl(action) {
+  const buttons = { prev:'previous', next:'next', pin:'pin', pause:'pause' };
+  if (action === 'replay' && answer && speech) {
+    stopReading();
+    id('read').click();
+  } else if (buttons[action]) {
+    const button = id(buttons[action]);
+    if (!button.disabled && !button.hidden) button.click();
+  }
+}
+document.addEventListener('keydown', event => {
+  if (!token || event.repeat || event.altKey || event.ctrlKey || event.metaKey ||
+      event.target.closest('input, textarea, select, button, summary, [contenteditable]')) return;
+  const keys = { ArrowLeft:'prev', ArrowUp:'prev', ArrowRight:'next', ArrowDown:'next', f:'pin', F:'pin' };
+  const action = event.key === ' ' ? (speaking ? 'pause' : 'replay') : keys[event.key];
+  if (!action) return;
+  event.preventDefault();
+  applyControl(action);
+});
+id('leave').addEventListener('click', () => {
+  request('/leave', { method:'POST', headers:{ Authorization:'Bearer ' + token } }).catch(() => {});
+  setToken('');
+});
+setToken(token);
+</script>
+</html>

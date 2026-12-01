@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self' wss://api.deepgram.com; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>面试屋 · 面试工作台</title>
+<link rel="stylesheet" href="workspace.css">
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+  body { font-family: system-ui, "Microsoft YaHei", sans-serif; }
+  .card {
+    position: relative;
+    height: 100%; box-sizing: border-box;
+    background: rgba(18, 18, 24, 0.88);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 12px; padding: 12px 16px;
+    color: #e6e6e6; -webkit-app-region: no-drag;
+    display: flex; flex-direction: column;
+  }
+  /* 拖动窗口：按住标题行（避免整个卡片作为拖拽区吞掉按钮点击） */
+  h1 { font-size: 15px; margin: 0 0 6px; flex: none; padding-right: 30px; -webkit-app-region: drag; cursor: move; }
+  p  { font-size: 12.5px; line-height: 1.7; margin: 0; color: #b9b9c3; flex: none; }
+  b  { color: #fff; }
+  .status { color: #9fd; font-size: 12px; margin-top: 4px; min-height: 15px; flex: none; }
+  pre {
+    margin: 6px 0 0; padding: 8px 10px;
+    background: rgba(0, 0, 0, 0.38); border-radius: 8px;
+    font-size: 12px; line-height: 1.6; color: #dfe8e4;
+    white-space: pre-wrap; word-break: break-all;
+    user-select: text; cursor: auto; -webkit-app-region: no-drag;
+    flex: 1 1 0; overflow: auto; min-height: 40px;
+  }
+  pre.ph { color: rgba(185, 185, 195, 0.4); font-style: italic; }
+  #answer {
+    border-left: 2px solid rgba(120, 220, 170, 0.55);
+    color: #eaf5ef;
+  }
+  #answer.ph { color: rgba(185, 185, 195, 0.4); }
+  .splitter {
+    flex: none; height: 10px; margin: 1px 0;
+    cursor: row-resize; -webkit-app-region: no-drag;
+    display: flex; align-items: center;
+  }
+  .splitter::after {
+    content: ""; width: 100%; height: 3px; border-radius: 2px;
+    background: rgba(255, 255, 255, 0.16);
+  }
+  .splitter:hover::after { background: rgba(255, 255, 255, 0.32); }
+
+  .gear {
+    position: absolute; top: 8px; right: 10px;
+    width: 26px; height: 26px;
+    background: rgba(255, 255, 255, 0.08); color: #cfd6d2;
+    border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 7px;
+    font-size: 15px; line-height: 1; cursor: pointer;
+    -webkit-app-region: no-drag; z-index: 20;
+  }
+  .gear:hover { background: rgba(255, 255, 255, 0.16); }
+
+  .settings {
+    position: absolute; inset: 0; z-index: 10;
+    box-sizing: border-box; padding: 12px 16px;
+    background: rgba(16, 16, 22, 0.97);
+    border-radius: 12px; overflow: auto;
+    display: flex; flex-direction: column; gap: 8px;
+    -webkit-app-region: no-drag;
+  }
+  /* display:flex 会覆盖 hidden 属性默认的 display:none，必须显式处理 */
+  .settings [hidden], .settings[hidden] { display: none; }
+  .settings h2 { font-size: 14px; margin: 0 0 2px; }
+  .settings label { font-size: 12px; color: #b9b9c3; display: flex; flex-direction: column; gap: 4px; }
+  .settings input, .settings textarea, .settings select {
+    background: rgba(0, 0, 0, 0.4);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 6px; color: #e6e6e6;
+    font-size: 12px; padding: 5px 8px; font-family: inherit;
+  }
+  .settings textarea { resize: vertical; min-height: 64px; }
+  .settings .row { display: flex; gap: 10px; }
+  .settings .row > label { flex: 1; }
+  .settings .btns { align-items: center; }
+  .settings button {
+    background: rgba(90, 160, 130, 0.25); color: #dff5ea;
+    border: 1px solid rgba(120, 220, 170, 0.4); border-radius: 6px;
+    font-size: 12px; padding: 5px 14px; cursor: pointer;
+  }
+  .settings button:hover { background: rgba(90, 160, 130, 0.4); }
+  .settings .save-status { font-size: 12px; color: #9fd; }
+  .warnings { color: #ffd89a; font-size: 12px; white-space: pre-line; }
+  .toolbar { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+  .toolbar button { background: #293930; color: #e4f3e8; border: 1px solid #52685c; border-radius: 4px; }
+  .toolbar button:disabled { opacity: .55; }
+  details { font-size: 12px; }
+  .settings label.inline { flex-direction: row; align-items: center; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <button id="settingsBtn" class="gear" title="设置">⚙</button>
+    <h1><span class="brand-mark" aria-hidden="true">屋</span>面试屋</h1>
+    <nav id="views" aria-label="工作区"><button data-view="desk" aria-pressed="true">问答台</button><button data-view="voice">语音转写</button><button data-view="library">资料与记录</button><button data-view="devices">双端设备</button></nav>
+    <div class="warnings" id="platformNotice"></div>
+    <div class="warnings" id="configNotice"></div>
+    <div id="desk" class="view desk">
+    <details><summary>快捷键与操作说明</summary><p>
+      <b>Ctrl+Shift+O</b> 识别屏幕文字　<b>Ctrl+Shift+L</b> 发给模型<br>
+      <b>Ctrl+Shift+J / U</b> 回答区翻页（下/上）　<b>Ctrl+Shift+T</b> 透明度循环<br>
+      <b>Ctrl+Shift+Y</b> 设置面板　<b>Ctrl+Shift+M</b> 鼠标穿透开关　<b>Ctrl+Shift+H</b> 显示/隐藏<br>
+      <b>Ctrl+Shift+P</b> 保护开关　<b>Ctrl+Shift+Q</b> 退出<br>
+      Ctrl+Shift+I 将屏幕截图发送给视觉模型；右上角 ⚙ 设置；分隔条上下拖动可调面板比例。
+    </p></details>
+    <div class="actions"><button id="captureText">识别屏幕</button><button id="askOcr">回答识别文字</button><button id="askImage" title="将所选屏幕截图发送给视觉模型">截图解题 ↗</button></div>
+    <form id="questionForm"><input id="questionText" placeholder="输入问题或追问…" aria-label="问题或追问"><select id="questionMode" aria-label="提问模式"><option value="interview">面试问答</option><option value="practice">模拟面试</option><option value="search">联网搜索</option></select><button type="submit">提问</button></form>
+    <p id="status" class="status"></p>
+    <div class="toolbar"><button id="sendSelection" disabled>发送选段</button><span id="inputCount" aria-live="polite"></span></div>
+    <pre id="result" class="ph">（按 Ctrl+Shift+O 识别屏幕文字）</pre>
+    <div id="splitter" class="splitter"></div>
+    <div class="toolbar"><b>回答</b><button id="pin">固定答案</button><button id="speak">朗读</button><button id="halt" hidden>停止生成</button></div>
+    <p id="asked"></p>
+    <pre id="answer" class="ph">（按 Ctrl+Shift+L 获取模型回答）</pre>
+
+    </div>
+    <section id="voice" class="view pane" hidden><h2>语音转写</h2><div id="voiceControls"></div>
+      <details id="cameraTools"><summary>摄像头预览与眼神交流</summary>
+        <div class="actions"><button id="cameraPreview">打开本机预览</button><button id="cameraSettings" hidden>Windows 摄像头设置</button></div>
+        <p id="cameraNote">预览仅在本机显示。</p><video id="cameraVideo" muted autoplay playsinline hidden></video>
+      </details></section>
+    <section id="library" class="view pane" hidden><h2>资料与记录</h2><div id="prepControls"></div><div id="libraryControls"></div></section>
+    <section id="devices" class="view pane" hidden>
+      <h2>局域网双端</h2><p>让同一网络中的手机或平板打开配对地址，即可同步查看问题与答案。</p>
+      <div class="actions"><button id="lanToggle">开启局域网同步</button><span id="deviceState" role="status"></span></div>
+      <div id="pairDetails" hidden><label>配对地址<select id="lanUrl"></select></label><button id="copyUrl">复制地址</button>
+      <label>配对码<output id="pairCode"></output></label></div>
+      <label class="inline"><input type="checkbox" id="remoteCapture">允许已配对设备触发主机截图并提交给视觉模型</label>
+      <label class="inline"><input type="checkbox" id="remoteInput">允许已配对设备提交文字、录音与题图给主机处理</label>
+      <div id="peerControls" class="actions" hidden><button data-remote="prev">副端上一题</button><button data-remote="next">下一题</button><button data-remote="pin">固定／解除</button><button data-remote="pause">暂停／继续朗读</button><button data-remote="replay">重新朗读</button></div>
+      <p>配对使用本地 HTTP。请在可信网络开启，结束后关闭即可让配对码失效。</p>
+    </section>
+    <div id="settings" class="settings" hidden>
+      <h2>设置</h2>
+      <label>API 地址
+        <input id="cfgBaseUrl" type="text" placeholder="https://api.deepseek.com/v1">
+      </label>
+      <label>API Key
+        <input id="cfgApiKey" type="password" placeholder="sk-...">
+      </label>
+      <label class="inline" id="removeKeyRow" hidden><input id="removeKey" type="checkbox">清除已保存的 Key</label>
+      <label>模型
+        <input id="cfgModel" type="text" placeholder="deepseek-flash">
+      </label>
+      <label>系统提示词
+        <textarea id="cfgPrompt" placeholder="留空则使用内置默认提示词"></textarea>
+      </label>
+      <div class="row">
+        <label>temperature（可选，留空则不发送）
+          <input id="cfgTemp" type="number" step="0.1" min="0" max="2" placeholder="如 0.3">
+        </label>
+        <label>thinking
+          <select id="cfgThinking">
+            <option value="">不设置</option>
+            <option value="disabled">disabled</option>
+            <option value="enabled">enabled</option>
+          </select>
+        </label>
+      </div>
+      <details id="interviewOptions"><summary>面试、视觉与搜索设置</summary>
+        <label>回答语言<select id="optLanguage"><option>中文</option><option>English</option><option>中英双语</option></select></label>
+        <label>表达风格<select id="optStyle"><option>简明口述</option><option>STAR 案例</option><option>深入技术分析</option></select></label>
+        <label>人设与补充要求<input id="optPersona" maxlength="1500"></label>
+        <label>截图模型（留空使用主模型，需支持图片输入）<input id="optVision"></label>
+        <label>截图显示器<select id="optDisplay"></select></label>
+        <label>SearXNG 服务地址（联网搜索用）<input id="optSearch" placeholder="https://search.example.org"></label>
+        <label class="inline"><input type="checkbox" id="optStrict">题库精确命中时直接采用预设答案</label>
+        <label class="inline"><input type="checkbox" id="optStream">流式显示模型回答</label>
+        <button id="saveInterview">保存面试选项</button><span id="optionsStatus" role="status"></span>
+      </details>
+      <div class="row btns">
+        <button id="cfgSave">保存</button>
+        <button id="cfgClose">关闭</button>
+        <span id="cfgStatus" class="save-status"></span>
+      </div>
+    </div>
+  </div>
+  <script>
+    const statusEl = document.getElementById('status');
+    const resultEl = document.getElementById('result');
+    const answerEl = document.getElementById('answer');
+    const splitter = document.getElementById('splitter');
+    const settingsEl = document.getElementById('settings');
+    const cfgStatus = document.getElementById('cfgStatus');
+
+    const sendSelection = document.getElementById('sendSelection');
+    const inputCount = document.getElementById('inputCount');
+    let revision = 0;
+    let selectable = false;
+    let requesting = false;
+    function selectedText() {
+      const selection = window.getSelection();
+      if (!selectable || !selection?.rangeCount || selection.isCollapsed) return '';
+      const range = selection.getRangeAt(0);
+      return resultEl.contains(range.commonAncestorContainer) ? selection.toString() : '';
+    }
+    function updateSelection() {
+      sendSelection.disabled = requesting || !selectedText();
+    }
+    document.addEventListener('selectionchange', updateSelection);
+    sendSelection.addEventListener('mousedown', event => event.preventDefault());
+    sendSelection.addEventListener('click', () => {
+      const text = selectedText();
+      if (text) window.llmBridge.sendSelection({ text, revision });
+    });
+    window.uiBridge.info().then(info => {
+      const notices = [];
+      if (info.platform === 'darwin') {
+        notices.push('macOS 使用 ScreenCaptureKit 的共享或录屏软件可以看到此窗口。请检查实际共享预览。');
+        for (const el of document.querySelectorAll('details p, #result, #answer')) {
+          for (const node of [el, ...el.querySelectorAll('b')]) {
+            for (const child of node.childNodes) {
+              if (child.nodeType === Node.TEXT_NODE) child.textContent = child.textContent.replaceAll('Ctrl+', '⌘+');
+            }
+          }
+        }
+      }
+      if (info.shortcutFailures.length) notices.push('快捷键注册失败：' + info.shortcutFailures.join('、'));
+      if (info.shortcutFailures.some(key => key.endsWith('+M'))) notices.push('鼠标穿透已关闭，可直接点击窗口。');
+      document.getElementById('platformNotice').textContent = notices.join('\n');
+      document.getElementById('configNotice').textContent = info.configWarning;
+    });
+
+    // 恢复上次的面板比例
+    const savedRatio = parseFloat(localStorage.getItem('splitRatio'));
+    if (savedRatio > 0.1 && savedRatio < 0.9) {
+      resultEl.style.flex = savedRatio + ' 1 0px';
+      answerEl.style.flex = (1 - savedRatio) + ' 1 0px';
+    }
+
+    window.ocrBridge.onStatus(({ running }) => {
+      if (running) {
+        selectable = false;
+        updateSelection();
+        statusEl.textContent = '正在识别屏幕…';
+      }
+    });
+    window.ocrBridge.onResult((res) => {
+      revision = res.revision;
+      selectable = res.ok && !!res.text;
+      resultEl.classList.remove('ph');
+      resultEl.textContent = res.ok ? (res.text || '(未识别到文字)') : ('识别失败: ' + res.error);
+      statusEl.textContent = res.ok ? ('识别完成，' + res.ms + ' ms') : '';
+      updateSelection();
+    });
+
+    window.llmBridge.onStatus(({ running, note, counts }) => {
+      requesting = running;
+      updateSelection();
+      if (running) {
+        inputCount.textContent = counts ? '本次请求：' + counts : '';
+        statusEl.textContent = note || '正在请求模型…';
+      }
+    });
+    window.llmBridge.onResult((res) => {
+      window.displayInterviewAnswer(res.question || '', res.ok ? res.answer : ('请求失败：' + res.error));
+      statusEl.textContent = res.ok ? ('回答完成，' + res.ms + ' ms ' + (res.historyWarning || '')) : '';
+    });
+
+    // 全局快捷键翻页：不依赖窗口焦点
+    window.llmBridge.onScroll(({ dir }) => {
+      answerEl.scrollBy({ top: dir * answerEl.clientHeight * 0.9, behavior: 'smooth' });
+    });
+
+    // 透明度切换的反馈
+    window.uiBridge.onOpacity(({ value }) => {
+      statusEl.textContent = '透明度 ' + Math.round(value * 100) + '%';
+    });
+
+    // 面板分隔条：拖动调整比例,松手后记住
+    let dragging = false;
+    let lastFrac = savedRatio > 0.1 && savedRatio < 0.9 ? savedRatio : 0.5;
+    splitter.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      dragging = true;
+      document.body.style.userSelect = 'none';
+    });
+    window.addEventListener('mousemove', (e) => {
+      if (!dragging) return;
+      const rTop = resultEl.getBoundingClientRect().top;
+      const aBottom = answerEl.getBoundingClientRect().bottom;
+      const total = aBottom - rTop - splitter.offsetHeight;
+      if (total < 90) return;
+      let topH = e.clientY - rTop;
+      topH = Math.max(45, Math.min(total - 45, topH));
+      const frac = topH / total;
+      lastFrac = frac;
+      resultEl.style.flex = frac + ' 1 0px';
+      answerEl.style.flex = (1 - frac) + ' 1 0px';
+    });
+    window.addEventListener('mouseup', () => {
+      if (dragging) localStorage.setItem('splitRatio', String(lastFrac));
+      dragging = false;
+      document.body.style.userSelect = '';
+    });
+
+    // 设置面板
+    function showKeyState(saved) {
+      const input = document.getElementById('cfgApiKey');
+      input.value = '';
+      input.placeholder = saved ? '已保存，同站点留空保留；换站点需重新输入' : '本地无鉴权服务可留空';
+      document.getElementById('removeKey').checked = false;
+      document.getElementById('removeKeyRow').hidden = !saved;
+    }
+    async function openSettings() {
+      settingsEl.hidden = false;
+      cfgStatus.textContent = '';
+      try {
+        const cfg = await window.configBridge.get();
+        document.getElementById('cfgBaseUrl').value = cfg.baseUrl || '';
+        showKeyState(cfg.hasApiKey);
+        document.getElementById('cfgModel').value = cfg.model || '';
+        document.getElementById('cfgPrompt').value = cfg.systemPrompt || '';
+        document.getElementById('cfgTemp').value =
+          typeof cfg.temperature === 'number' ? cfg.temperature : '';
+        document.getElementById('cfgThinking').value =
+          cfg.thinking && cfg.thinking.type ? cfg.thinking.type : '';
+      } catch (err) {
+        cfgStatus.textContent = '读取配置失败: ' + err;
+      }
+    }
+
+    document.getElementById('settingsBtn').addEventListener('click', () => {
+      console.log('[ui] gear clicked');
+      openSettings();
+    });
+
+    // Ctrl+Shift+Y：开关设置面板（不依赖鼠标）
+    window.uiBridge.onToggleSettings(() => {
+      console.log('[ui] settings toggled via hotkey');
+      if (settingsEl.hidden) {
+        openSettings();
+      } else {
+        settingsEl.hidden = true;
+      }
+    });
+
+    document.getElementById('cfgClose').addEventListener('click', () => {
+      settingsEl.hidden = true;
+    });
+
+    // Esc 关闭设置面板
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !settingsEl.hidden) {
+        settingsEl.hidden = true;
+      }
+    });
+
+    document.getElementById('cfgSave').addEventListener('click', async () => {
+      const cfg = {
+        baseUrl: document.getElementById('cfgBaseUrl').value.trim(),
+        apiKey: document.getElementById('cfgApiKey').value.trim(),
+        removeApiKey: document.getElementById('removeKey').checked,
+        model: document.getElementById('cfgModel').value.trim(),
+        systemPrompt: document.getElementById('cfgPrompt').value
+      };
+      const t = document.getElementById('cfgTemp').value.trim();
+      if (t !== '') cfg.temperature = Number(t);
+      const th = document.getElementById('cfgThinking').value;
+      if (th) cfg.thinking = { type: th };
+      const fields = { baseUrl: 'cfgBaseUrl', model: 'cfgModel', apiKey: 'cfgApiKey', temperature: 'cfgTemp' };
+      const save = document.getElementById('cfgSave');
+      save.disabled = true;
+      try {
+        const res = await window.configBridge.save(cfg);
+        if (res.ok) {
+          showKeyState((await window.configBridge.get()).hasApiKey);
+          document.getElementById('configNotice').textContent = '';
+          cfgStatus.textContent = '已保存，下次请求生效';
+        } else {
+          cfgStatus.textContent = res.error;
+          const input = document.getElementById(fields[res.field]);
+          if (input) {
+            input.focus();
+            input.setCustomValidity(res.error);
+            input.reportValidity();
+            input.setCustomValidity('');
+          }
+        }
+      } catch (error) {
+        cfgStatus.textContent = '保存失败：' + error.message;
+      } finally {
+        save.disabled = false;
+      }
+    });
+  </script>
+  <script src="workspace-ui.js"></script>
+  <script src="voice-ui.js"></script>
+  <script src="library-ui.js"></script>
+  <script src="prep-ui.js"></script>
+</body>
+</html>

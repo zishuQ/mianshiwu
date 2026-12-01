@@ -1,0 +1,36 @@
+body { font-family: "Source Sans 3","Microsoft YaHei UI",sans-serif; }
+.card.card { background: rgba(20,27,29,.95); border-color:#52615e; padding:14px 16px; }
+h1 { display:flex; align-items:center; gap:10px; line-height:28px; letter-spacing:.08em; }
+.brand-mark { background:#bce7b1; color:#233e31; border-radius:6px; width:28px; height:28px; text-align:center; font:700 16px/28px serif; }
+nav { display:flex; margin:5px 0 10px; gap:2px; border-bottom:1px solid #49605a; }
+button, select, input, textarea { font:inherit; }
+nav button, .view button, .view select, .view input:not([type=checkbox]), .view textarea { color:#edf5ef; background:#24312e; border:1px solid #51645c; border-radius:5px; padding:5px 8px; }
+nav button { flex:1; border:0; border-radius:0; padding:7px 2px; background:transparent; color:#becac3; font-size:13px; }
+nav button[aria-pressed=true] { color:#c1f0b0; box-shadow:inset 0 -2px #a3d58b; }
+button { cursor:pointer; }
+button:disabled { cursor:default; opacity:.55; }
+.view { flex:1; min-height:0; }
+.view[hidden], #halt[hidden], #pairDetails[hidden] {display:none}
+.desk { display:flex; flex-direction:column; overflow:auto; }
+.pane { overflow:auto; padding:0 4px 12px; }
+.pane h2 { font-size:18px; font-weight:550; margin:7px 0 12px; }
+.view { font-size:13px; }
+.pane input:not([type=checkbox]), .pane select, .pane textarea { max-width:100%; box-sizing:border-box; }
+.pane label, #interviewOptions label { display:block; margin:8px 0; }
+.pane label:not(.inline)>input:not([type=checkbox]), .pane label>textarea { display:block; width:100%; margin-top:4px; }
+.pane details, #interviewOptions { border-top:1px solid #40534b; margin-top:12px; padding-top:8px; }
+summary { cursor:pointer; }
+.actions, #questionForm { display:flex; align-items:center; gap:5px; margin:7px 0 0; flex-wrap:wrap; }
+#questionForm { flex-wrap:nowrap; }
+#questionText { flex:1; min-width:0; }
+#questionForm button, #lanToggle { background:#b9e8ad; color:#183124; font-weight:600; }
+#asked { max-height:44px; overflow:auto; font-size:12px; }
+#pairCode { display:block; font:600 26px/1.5 "IBM Plex Mono",monospace; letter-spacing:.16em; color:#c6efb6; }
+#deviceState { color:#b2c9bc; }
+.view :focus-visible { outline:2px solid #dcf4b2; outline-offset:1px; }
+#sendSelection, .toolbar button { white-space:nowrap; }
+@media(max-height:400px) { .card.card {padding:6px 10px} nav{margin:0 0 4px} }
+
+#peerControls[hidden] {display:none}
+
+#cameraVideo {width:100%;max-height:240px;object-fit:contain}

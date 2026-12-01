@@ -1,0 +1,16 @@
+node_modules/
+dist/
+tessdata/
+*.traineddata
+*.zip
+llm-config.json
+llm-config.json.*.tmp
+credentials/
+window-state.json
+.env
+.env.*
+*.log
+
+interview-library.json
+interview-options.json
+voice-config.json

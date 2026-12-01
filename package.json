@@ -1,0 +1,86 @@
+{
+  "name": "invisible-overlay",
+  "productName": "Invisible Overlay",
+  "version": "0.2.0",
+  "private": true,
+  "description": "面试屋 · 桌面面试练习与局域网双端问答",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win",
+    "dist:mac": "electron-builder --mac",
+    "test": "node --test regression.test.js library.test.js voice.test.js lan.test.js interview.test.js",
+    "postinstall": "node prepare-tessdata.js"
+  },
+  "devDependencies": {
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0"
+  },
+  "dependencies": {
+    "@tesseract.js-data/chi_sim": "^1.0.0",
+    "@tesseract.js-data/eng": "^1.0.0",
+    "mammoth": "^1.13.0",
+    "pdfjs-dist": "^6.5.438",
+    "tesseract.js": "^7.0.0"
+  },
+  "build": {
+    "appId": "com.shang.invisible-overlay",
+    "productName": "Invisible Overlay",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "prep-ui.js",
+      "workspace-ui.js",
+      "workspace.css",
+      "interview.js",
+      "lan.js",
+      "lan-client.html",
+      "voice.js",
+      "voice-ui.js",
+      "library.js",
+      "library-ui.js",
+      "ocr.js",
+      "ocr-worker.js",
+      "config.js",
+      "llm-config.example.json",
+      "preload.js",
+      "index.html",
+      "tessdata/**/*",
+      "!node_modules/@tesseract.js-data/**",
+      "!ocr-test.js",
+      "!mock-llm-server.js",
+      "!make-test-image.ps1",
+      "!*.png",
+      "!llm-config.json",
+      "!dist/**"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        "portable"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "category": "public.app-category.utilities"
+    },
+    "asarUnpack": [
+      "ocr-worker.js",
+      "tessdata/**/*",
+      "node_modules/**/*"
+    ]
+  }
+}

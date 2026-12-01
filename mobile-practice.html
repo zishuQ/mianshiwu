@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https: http://localhost:* http://127.0.0.1:*; img-src blob: data:; form-action 'none'; base-uri 'none'">
+<title>面试屋 · 移动练习</title>
+<style>
+:root{color-scheme:light dark;--bg:#f6f4ee;--ink:#17352e;--text:#27423a;--line:#b9c7bc;--panel:#fffef9;--muted:#50665a;--action:#116049;--on:#fff}
+@media(prefers-color-scheme:dark){:root{--bg:#141e1b;--ink:#eff8ef;--text:#dae8dc;--line:#46594d;--panel:#1c2823;--muted:#b5c6bc;--action:#b9e8bb;--on:#102c1c}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.55 "Source Sans 3","PingFang SC","Microsoft YaHei",sans-serif}
+main{margin:auto;max-width:45rem;padding:max(1.3rem,env(safe-area-inset-top)) clamp(1rem,5vw,2rem) max(3rem,env(safe-area-inset-bottom))}
+header{display:flex;align-items:baseline;justify-content:space-between;border-bottom:1px solid var(--ink);gap:.5rem;margin-bottom:1rem}
+h1{margin:.25rem 0 .75rem;color:var(--ink);font:550 clamp(1.9rem,7vw,3.2rem)/1.2 "Spectral","STSong","Songti SC",serif}h2{margin:1rem 0 .5rem;font-size:1.15rem}
+details,article{border-bottom:1px solid var(--line);padding:.8rem 0}summary{cursor:pointer;font-weight:650}
+label{display:grid;gap:.25rem;margin:.65rem 0}input,textarea,select,button{font:inherit;min-width:0}
+input,textarea,select{border:1px solid var(--line);border-radius:.35rem;background:var(--panel);color:var(--ink);padding:.45rem .6rem;width:100%}
+textarea{min-height:5.25rem;resize:vertical}button{padding:.52rem .78rem;border:1px solid var(--action);background:transparent;color:var(--ink);border-radius:.35rem;cursor:pointer}
+button:disabled{opacity:.5;cursor:default}button.primary{background:var(--action);color:var(--on);font-weight:650}
+.actions,.grid{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}.grid>label{flex:1 1 13rem}p{margin:.4rem 0;color:var(--muted)}[role=status]{min-height:1.55rem}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin:.5rem 0}.small{font-size:.87rem}.hide,[hidden]{display:none!important}
+@media(max-width:420px){.actions button{flex-grow:1}}
+</style>
+</head>
+<body><main>
+<header><h1>移动练习</h1><span>面试屋</span></header>
+<p>在这台设备上直接向你配置的模型提问。密钥与记录仅保留在当前页面，关闭或刷新即清除。</p>
+<details id="settings" open><summary>模型与转写服务</summary>
+<p class="small">服务端需允许此网页来源的跨域请求（CORS）。音频交给转写服务，问题与所选题图交给问答服务。</p>
+<div class="grid"><label>问答接口地址<input id="chatUrl" type="url" value="https://api.openai.com/v1" autocomplete="off"></label><label>问答模型<input id="chatModel" placeholder="填写可用的模型 ID"></label></div>
+<label>问答 API Key<input id="chatKey" type="password" autocomplete="off"></label>
+<label>视觉模型（可选）<input id="visionModel" placeholder="留空则使用问答模型"></label>
+<div class="grid"><label>语音接口地址<input id="asrUrl" type="url" value="https://api.openai.com/v1" autocomplete="off"></label><label>转写模型<input id="asrModel" value="whisper-1"></label></div>
+<label>独立语音 API Key<input id="asrKey" type="password" autocomplete="off"></label></details>
+<div class="grid"><label>练习方式<select id="mode"><option value="answer">面试问答</option><option value="practice">模拟面试</option></select></label><label>目标岗位（可选）<input id="role" maxlength="200" placeholder="例如：后端工程师"></label></div>
+<label>问题或本轮作答<textarea id="question" maxlength="8000" placeholder="输入问题，或在模拟面试中回答上一题"></textarea></label>
+<details><summary>添加题图或语音</summary>
+<label>题图<input id="picture" type="file" accept="image/png,image/jpeg,image/webp"></label>
+<input hidden id="camera" type="file" accept="image/*" capture="environment">
+<div class="actions"><button id="takePicture">拍照</button><button id="removePicture">移除题图</button></div><p id="imageName" class="small"></p>
+<label>语音文件<input id="audioFile" type="file" accept="audio/*,.m4a,.wav,.webm"></label>
+<div class="actions"><button id="record">开始录音</button><button id="transcribe">转写所选语音</button></div>
+<p class="small">录音结束后，可点“转写所选语音”把文字填入输入框。录音需要 HTTPS 或 localhost 及麦克风权限。</p></details>
+<div class="actions"><button id="ask" class="primary">提交</button><button id="cancel" disabled>停止请求</button><button id="read" disabled>朗读回答</button><button id="clear">清除本页数据</button></div>
+<p id="status" role="status"></p><section><h2>本次练习</h2><div id="history"></div></section></main>
+<script>
+'use strict';
+const id = name => document.getElementById(name);
+const turns = [];
+let picture, audio, recorder, active, recordingPending = false, epoch = 0;
+for (const name of ['chat','asr']) {
+  id(name+'Url').addEventListener('input', () => { id(name+'Key').value = ''; });
+}
+function service(name) {
+  const url = new URL(id(name+'Url').value.trim());
+  const loopback = ['localhost','127.0.0.1'].includes(url.hostname);
+  if (!(url.protocol === 'https:' || url.protocol === 'http:' && loopback) ||
+      url.username || url.password || url.search || url.hash) throw Error('接口需使用 HTTPS 或本机 localhost HTTP 地址');
+  const model = id(name+'Model').value.trim();
+  if (!model) throw Error('请填写模型 ID');
+  const key = id(name+'Key').value.trim();
+  return { base: url.href.replace(/\/+$/,''), model, headers:key ? { Authorization:'Bearer '+key } : {} };
+}
+function notice(message) { id('status').textContent = message; }
+function buttons() {
+  id('cancel').disabled = !active;
+  id('ask').disabled = id('transcribe').disabled = !!active || !!recorder || recordingPending;
+  id('record').disabled = !!active || recordingPending;
+  id('read').disabled = !turns.length || !window.speechSynthesis;
+}
+async function task(fn) {
+  if (active || recorder || recordingPending) return;
+  const controller = new AbortController(), version = epoch;
+  active = controller; buttons();
+  const timeout = setTimeout(()=>controller.abort(),120000);
+  try { await fn(controller.signal, () => version === epoch && !controller.signal.aborted); }
+  catch (error) { if (version === epoch) notice(controller.signal.aborted ? '请求已停止或超时' : error.message || String(error)); }
+  finally { clearTimeout(timeout); if (active === controller) active = null; buttons(); }
+}
+async function post(url, body, headers, signal) {
+  let response;
+  try { response=await fetch(url,{ method:'POST', headers, body, signal, redirect:'error', credentials:'omit', cache:'no-store' }); }
+  catch (err) { if (signal.aborted) throw err; throw Error('无法连接服务，请核对地址、网络与服务端 CORS 设置'); }
+  if (!response.ok) throw Error('服务返回 HTTP '+response.status+'，请检查接口、密钥与模型');
+  return response.json();
+}
+function selectPicture(file) {
+  if (!file) return;
+  if (!['image/png','image/jpeg','image/webp'].includes(file.type) || file.size > 6*1024*1024) {
+    id('removePicture').click(); return notice('请选择 6 MiB 内的 JPEG、PNG 或 WebP 图片');
+  }
+  picture=file; id('imageName').textContent=file.name || '已选择题图';
+}
+id('picture').onchange = e=>selectPicture(e.target.files[0]);
+id('camera').onchange = e=>selectPicture(e.target.files[0]);
+id('takePicture').onclick = ()=>id('camera').click();
+id('removePicture').onclick = ()=>{picture=null;id('picture').value=id('camera').value=id('imageName').textContent='';};
+function dataUrl(file) {
+  return new Promise((resolve,reject)=>{const reader=new FileReader();
+    reader.onload=()=>resolve(reader.result); reader.onerror=()=>reject(Error('题图读取失败')); reader.readAsDataURL(file);});
+}
+function renderTurn(turn) {
+  const article=document.createElement('article'), title=document.createElement('b'), answer=document.createElement('pre');
+  title.textContent=turn.question; answer.textContent=turn.answer;
+  article.append(title,answer); id('history').prepend(article);
+  while (id('history').children.length > 100) id('history').lastChild.remove();
+}
+id('ask').onclick=()=>task(async(signal,current)=>{
+  const cfg=service('chat'), mode=id('mode').value, file=picture;
+  const prompt=id('question').value.trim() || (file ? '分析题图并给出解题思路和答案。' :
+    mode === 'practice' ? '请开始或继续本轮模拟面试。' : '');
+  if (!prompt) throw Error('请输入问题或选择题图');
+  const role=id('role').value.trim();
+  const instruction=mode==='practice' ? '作为面试官，就候选人上一轮回答给出简短反馈并提出下一题，一次一题。' : '以候选人口吻回答问题，解释关键思路。';
+  const messages=[{role:'system',content:instruction+(role ? '目标岗位是'+role+'。':'')}];
+  for (const item of turns.filter(t=>t.mode===mode).slice(-3)) messages.push(
+    {role:'user',content:item.question.slice(0,2000)},{role:'assistant',content:item.answer.slice(0,3000)});
+  notice('正在请求问答服务…');
+  let content=prompt;
+  if (file) content=[{type:'text',text:prompt},{type:'image_url',image_url:{url:await dataUrl(file)}}];
+  messages.push({role:'user',content});
+  const result=await post(cfg.base+'/chat/completions',JSON.stringify({
+    model: file && id('visionModel').value.trim() || cfg.model, messages, stream:false
+  }),{...cfg.headers,'Content-Type':'application/json'},signal);
+  const answer=result.choices?.[0]?.message?.content;
+  if (typeof answer!=='string' || !answer.trim()) throw Error('问答服务没有返回文本');
+  if (!current()) return;
+  const turn={mode,question:prompt,answer}; turns.push(turn); if(turns.length>100) turns.shift();
+  renderTurn(turn); if(picture===file) id('removePicture').click(); notice('回答已收到');
+});
+id('audioFile').onchange=e=>{audio=e.target.files[0];};
+function stopMic() { if(recorder?.state==='recording') recorder.stop(); }
+id('record').onclick=async()=>{
+  if(recorder){stopMic();return;}
+  if(!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return notice('此页面无法访问麦克风，请选择录音文件');
+  const version=epoch; let stream;
+  try{
+    recordingPending=true;buttons();
+    stream=await navigator.mediaDevices.getUserMedia({audio:true,video:false});
+    if(version!==epoch){stream.getTracks().forEach(t=>t.stop());return;}
+    const rec=new MediaRecorder(stream), parts=[];let size=0;
+    recorder=rec; rec.ondataavailable=e=>{size+=e.data.size;if(size<=20*1024*1024)parts.push(e.data);else stopMic();};
+    const deadline=setTimeout(stopMic,90000);
+    rec.onstop=()=>{
+      clearTimeout(deadline); stream.getTracks().forEach(t=>t.stop()); if(recorder===rec) recorder=null;
+      if(version===epoch){
+        if(size>20*1024*1024){audio=null;notice('录音超过 20 MiB，请缩短录音');}
+        else {audio=new Blob(parts,{type:rec.mimeType});id('audioFile').value='';notice('录音已就绪，点击转写即可提交');}
+      }
+      id('record').textContent='开始录音';buttons();
+    };
+    rec.onerror=()=>stopMic();rec.start(1000);id('record').textContent='结束录音';notice('录音中…');
+  }catch(err){stream?.getTracks().forEach(t=>t.stop());recorder=null;notice(err.message);}
+  finally{recordingPending=false;buttons();}
+};
+id('transcribe').onclick=()=>task(async(signal,current)=>{
+  if(!audio || !audio.size || audio.size>20*1024*1024) throw Error('请选择或录制 20 MiB 内的音频');
+  const cfg=service('asr'), form=new FormData();
+  const ext=audio.type.includes('mp4')?'m4a':audio.type.includes('ogg')?'ogg':'webm';
+  form.set('file',audio,audio.name || 'recording.'+ext);form.set('model',cfg.model);
+  notice('正在发送到语音服务…');
+  const result=await post(cfg.base+'/audio/transcriptions',form,cfg.headers,signal);
+  if(typeof result.text!=='string' || !result.text.trim())throw Error('未识别到语音');
+  if(current()){id('question').value=(id('question').value+' '+result.text.trim()).trim().slice(0,8000);notice('转写已加入输入框');}
+});
+id('cancel').onclick=()=>active?.abort();
+id('read').onclick=()=>{const speech=window.speechSynthesis;if(speech.speaking){speech.cancel();return;}
+  const utterance=new SpeechSynthesisUtterance(turns.at(-1).answer);utterance.lang='zh-CN';speech.speak(utterance);};
+function reset() {
+  epoch++;active?.abort();stopMic();window.speechSynthesis?.cancel();turns.length=0;
+  id('history').replaceChildren();audio=null;id('removePicture').click();
+  for(const name of ['chatKey','asrKey','chatModel','visionModel','role','question','audioFile'])id(name).value='';
+  id('mode').value='answer';id('asrModel').value='whisper-1';id('chatUrl').value=id('asrUrl').value='https://api.openai.com/v1';
+  buttons();notice('本页数据已清除');
+}
+id('clear').onclick=reset;window.addEventListener('pagehide',reset);buttons();
+</script></body></html>
