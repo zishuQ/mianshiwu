@@ -1,7 +1,7 @@
 {
   "name": "invisible-overlay",
   "productName": "Invisible Overlay",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "面试屋 · 桌面面试练习与局域网双端问答",
   "main": "main.js",

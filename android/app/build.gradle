@@ -1,0 +1,51 @@
+plugins {
+    id 'com.android.application'
+}
+
+def projectVersion = new groovy.json.JsonSlurper().parse(rootProject.file('../package.json')).version
+def stableVersion = projectVersion.toString().tokenize('-')[0].tokenize('.').collect { it.toInteger() }
+def signingEnv = ['ANDROID_KEYSTORE_PATH', 'ANDROID_KEYSTORE_PASSWORD', 'ANDROID_KEY_ALIAS', 'ANDROID_KEY_PASSWORD'].collectEntries { [(it): System.getenv(it)] }
+if (signingEnv.values().any() && !signingEnv.values().every()) {
+    throw new GradleException('Incomplete Android release signing environment')
+}
+
+android {
+    namespace 'io.github.zishuq.mianshiwu'
+    compileSdk 35
+    buildToolsVersion '35.0.0'
+    defaultConfig {
+        applicationId 'io.github.zishuq.mianshiwu'
+        minSdk 26
+        targetSdk 35
+        versionName projectVersion
+        versionCode stableVersion[0] * 1000000 + stableVersion[1] * 1000 + stableVersion[2]
+    }
+    signingConfigs {
+        if (signingEnv.ANDROID_KEYSTORE_PATH) {
+            release {
+                storeFile file(signingEnv.ANDROID_KEYSTORE_PATH)
+                storePassword signingEnv.ANDROID_KEYSTORE_PASSWORD
+                keyAlias signingEnv.ANDROID_KEY_ALIAS
+                keyPassword signingEnv.ANDROID_KEY_PASSWORD
+            }
+        }
+    }
+    buildTypes {
+        debug { applicationIdSuffix '.debug' }
+        release {
+            if (signingConfigs.findByName('release')) signingConfig signingConfigs.release
+        }
+    }
+    sourceSets.main.assets.srcDir layout.buildDirectory.dir('generated/practiceAssets')
+}
+
+def prepareAssets = tasks.register('preparePracticeAssets', Sync) {
+    from rootProject.file('../mobile-practice.html')
+    into layout.buildDirectory.dir('generated/practiceAssets')
+}
+tasks.named('preBuild').configure { dependsOn prepareAssets }
+
+dependencies {
+    implementation 'androidx.core:core:1.13.1'
+    implementation 'androidx.webkit:webkit:1.12.1'
+}

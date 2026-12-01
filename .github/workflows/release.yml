@@ -1,0 +1,234 @@
+name: Build and release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish a Release for the version in package.json
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test and identify version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      publish: ${{ steps.version.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - id: version
+        name: Validate the release version
+        env:
+          BEFORE: ${{ github.event.before }}
+          MANUAL_PUBLISH: ${{ inputs.publish }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          publish=false
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            [[ "$GITHUB_REF_NAME" == "v$version" ]] || { echo "::error::Tag must match v$version"; exit 1; }
+            publish=true
+          elif [[ "$MANUAL_PUBLISH" == true ]]; then
+            [[ "$GITHUB_REF" == refs/heads/main ]] || { echo "::error::For a manual release, select main."; exit 1; }
+            publish=true
+          elif [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main ]]; then
+            if [[ "$BEFORE" =~ ^0+$ ]]; then
+              publish=true
+            else
+              git cat-file -e "$BEFORE^{commit}" || git fetch --no-tags origin "$BEFORE"
+              previous=''
+              if git cat-file -e "$BEFORE:package.json" 2>/dev/null; then
+                previous=$(git show "$BEFORE:package.json" | node -p "JSON.parse(require('fs').readFileSync(0,'utf8')).version")
+              fi
+              if [[ "$version" != "$previous" ]]; then publish=true; fi
+            fi
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+      - run: npm ci --no-audit --no-fund
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+      - run: npm test
+
+  desktop:
+    name: ${{ matrix.target }}
+    needs: test
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {target: windows-x64, runner: windows-2022, platform: win, arch: x64}
+          - {target: macos-arm64, runner: macos-15, platform: mac, arch: arm64}
+          - {target: macos-x64, runner: macos-15-intel, platform: mac, arch: x64}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Package desktop app
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          ARCH: ${{ matrix.arch }}
+        run: npm exec -- electron-builder "--$PLATFORM" "--$ARCH" --publish never
+      - name: Collect desktop installers
+        env:
+          VERSION: ${{ needs.test.outputs.version }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          mkdir output
+          if [[ "$TARGET" == windows-x64 ]]; then
+            cp "dist/Invisible Overlay Setup $VERSION.exe" "output/mianshiwu-$VERSION-$TARGET-setup.exe"
+            cp "dist/Invisible Overlay $VERSION.exe" "output/mianshiwu-$VERSION-$TARGET-portable.exe"
+          else
+            shopt -s nullglob
+            images=(dist/*.dmg)
+            [[ ${#images[@]} == 1 ]]
+            cp "${images[0]}" "output/mianshiwu-$VERSION-$TARGET.dmg"
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.target }}
+          path: output/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  android:
+    name: Android APK
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Install Android SDK components
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
+      - name: Assemble and verify APK
+        working-directory: android
+        env:
+          VERSION: ${{ needs.test.outputs.version }}
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          configured=0
+          for value in "$KEYSTORE_BASE64" "$ANDROID_KEYSTORE_PASSWORD" "$ANDROID_KEY_ALIAS" "$ANDROID_KEY_PASSWORD"; do
+            if [[ -n "$value" ]]; then configured=$((configured + 1)); fi
+          done
+          unset value
+          case "$configured" in
+            0)
+              variant=debug
+              task=assembleDebug
+              echo 'Building a debug-signed test APK (separate .debug app ID).' >> "$GITHUB_STEP_SUMMARY"
+              ;;
+            4)
+              variant=release
+              task=assembleRelease
+              export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/mianshiwu-upload.jks"
+              trap 'rm -f -- "$ANDROID_KEYSTORE_PATH"' EXIT
+              umask 077
+              printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$ANDROID_KEYSTORE_PATH"
+              ;;
+            *)
+              echo '::error::Android signing configuration is incomplete. Configure all four ANDROID_KEYSTORE / ANDROID_KEY secrets.'
+              exit 1
+              ;;
+          esac
+          unset KEYSTORE_BASE64
+          bash gradlew --no-daemon ":app:$task"
+          apk="app/build/outputs/apk/$variant/app-$variant.apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$apk"
+          mkdir ../output
+          cp "$apk" "../output/mianshiwu-$VERSION-android-$variant.apk"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android
+          path: output/*.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  release:
+    name: Publish GitHub Release
+    needs: [test, desktop, android]
+    if: needs.test.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    concurrency:
+      group: publish-${{ needs.test.outputs.version }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          merge-multiple: true
+          path: output
+      - name: Publish the complete set
+        working-directory: output
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.test.outputs.version }}
+        run: |
+          tag="v$VERSION"
+          prefix="mianshiwu-$VERSION"
+          files=("$prefix-windows-x64-setup.exe" "$prefix-windows-x64-portable.exe" "$prefix-macos-arm64.dmg" "$prefix-macos-x64.dmg")
+          shopt -s nullglob
+          apks=("$prefix"-android-*.apk)
+          [[ ${#apks[@]} == 1 ]]
+          files+=("${apks[0]}")
+          for file in "${files[@]}"; do test -s "$file"; done
+          sha256sum "${files[@]}" > SHA256SUMS.txt
+
+          # Manual releases may create a tag; never attach builds to a tag at a different commit.
+          if tagged=$(gh api "repos/$GH_REPO/commits/$tag" --jq '.sha' 2>lookup.err); then
+            [[ "$tagged" == "$GITHUB_SHA" ]] || { echo "::error::$tag points at a different commit"; exit 1; }
+          elif ! grep -Eq 'HTTP (404|422)' lookup.err; then
+            cat lookup.err >&2; exit 1
+          fi
+          note="Windows x64 安装版和便携版、macOS Intel / Apple 芯片版，以及 Android APK。桌面版未使用开发者证书签名。下载后可用 SHA256SUMS.txt 校验。"
+          if [[ "${apks[0]}" == *-debug.apk ]]; then
+            note="$note Android 文件为调试签名测试包。后续构建如遇签名不一致，请先卸载旧测试包再安装。"
+          fi
+          if draft=$(gh release view "$tag" --json isDraft --jq .isDraft 2>lookup.err); then
+            if [[ "$draft" == false ]]; then
+              echo "Release $tag is already published."; exit 0
+            fi
+          else
+            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "面试屋 $tag" --notes "$note"
+          fi
+          gh release upload "$tag" "${files[@]}" SHA256SUMS.txt --clobber
+          gh release edit "$tag" --draft=false --notes "$note"
+          echo "[Download $tag](https://github.com/$GH_REPO/releases/tag/$tag)" >> "$GITHUB_STEP_SUMMARY"

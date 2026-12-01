@@ -324,6 +324,13 @@ function createWindow() {
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
+  // Reopening the app should recover a hidden or minimized overlay.
+  app.on('second-instance', () => {
+    if (!win || win.isDestroyed()) return;
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+  });
   app.whenReady().then(async () => {
     const userDir = app.getPath('userData');
     const configDir = app.isPackaged ? userDir : __dirname;

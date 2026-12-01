@@ -2,7 +2,29 @@
 
 Windows / macOS 桌面悬浮助手，支持本地中英文 OCR 和模型问答。Windows 支持窗口采集保护。macOS 上，使用 ScreenCaptureKit 的共享或录屏软件仍可录到窗口。Linux 暂不支持。
 
-## 运行
+## 下载安装和手机使用
+
+[下载最新版本](https://github.com/zishuQ/mianshiwu/releases/latest) · [查看自动构建](https://github.com/zishuQ/mianshiwu/actions/workflows/release.yml)
+
+| 设备 | 发布文件 | 如何使用 |
+| --- | --- | --- |
+| Windows x64 | `windows-x64-setup.exe` 或 `windows-x64-portable.exe` | 安装或直接运行。再次启动会唤回隐藏的窗口。 |
+| Apple 芯片 Mac | `macos-arm64.dmg` | 在「关于本机」确认芯片为 Apple M 系列，再打开对应 DMG。 |
+| Intel Mac | `macos-x64.dmg` | 打开 Intel 版 DMG，将应用拖入「应用程序」。 |
+| Android 8.0 及以上 | `android-debug.apk` | 在手机打开 Releases，下载并安装测试 APK。独立练习需配置自己的模型接口；同网配对使用电脑上的模型配置。 |
+| iPhone / iPad 或其他手机浏览器 | 电脑端生成的配对地址 | 和电脑连接同一 Wi-Fi，在浏览器打开地址并输入配对码，即可接收电脑的题目和回答。 |
+
+Android 测试包使用单独的应用 ID。不同次云构建的测试签名可能不同，覆盖安装失败时需要先卸载旧测试包，这会清除旧测试包的数据。桌面试用包未配置 Windows 发布者证书或 Apple Developer ID 公证。
+
+## 自动发布
+
+推送到 `main` 会运行测试，并分别生成 Windows、macOS 双架构和 Android 安装包。普通提交的构建产物可在对应 Actions 运行的 **Artifacts** 中下载，保留 7 天。
+
+要公开发布新版，将 `package.json` 和 `package-lock.json` 的版本一并更新后推送到 `main`。也可以推送对应的 `vX.Y.Z` 标签，或从 GitHub Actions 的 **Build and release → Run workflow** 在 `main` 勾选发布。所有平台构建成功后，工作流才会公开 Release，附五个安装文件和 `SHA256SUMS.txt`。
+
+Android 默认发布调试签名 APK。以后启用正式签名时，在仓库 Actions Secrets 配置 `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD` 四项，并妥善保留自己的密钥备份。
+
+## 从源码运行
 
 ```
 git clone https://github.com/zishuQ/mianshiwu.git
