@@ -19,6 +19,7 @@
   "dependencies": {
     "@tesseract.js-data/chi_sim": "^1.0.0",
     "@tesseract.js-data/eng": "^1.0.0",
+    "katex": "0.19.1",
     "mammoth": "^1.13.0",
     "pdfjs-dist": "^6.5.438",
     "tesseract.js": "^7.0.0"
@@ -33,6 +34,7 @@
       "main.js",
       "prep-ui.js",
       "workspace-ui.js",
+      "answer-format.js",
       "workspace.css",
       "interview.js",
       "lan.js",

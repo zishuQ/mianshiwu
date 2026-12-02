@@ -5,6 +5,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self' wss://api.deepgram.com; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>面试屋 · 面试工作台</title>
 <link rel="stylesheet" href="workspace.css">
+<link rel="stylesheet" href="node_modules/katex/dist/katex.min.css">
 <style>
   html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
   body { font-family: system-ui, "Microsoft YaHei", sans-serif; }
@@ -22,7 +23,7 @@
   p  { font-size: 12.5px; line-height: 1.7; margin: 0; color: #b9b9c3; flex: none; }
   b  { color: #fff; }
   .status { color: #9fd; font-size: 12px; margin-top: 4px; min-height: 15px; flex: none; }
-  pre {
+  #result, #answer {
     margin: 6px 0 0; padding: 8px 10px;
     background: rgba(0, 0, 0, 0.38); border-radius: 8px;
     font-size: 12px; line-height: 1.6; color: #dfe8e4;
@@ -115,9 +116,9 @@
     <div class="toolbar"><button id="sendSelection" disabled>发送选段</button><span id="inputCount" aria-live="polite"></span></div>
     <pre id="result" class="ph">（按 Ctrl+Shift+O 识别屏幕文字）</pre>
     <div id="splitter" class="splitter"></div>
-    <div class="toolbar"><b>回答</b><button id="pin">固定答案</button><button id="speak">朗读</button><button id="halt" hidden>停止生成</button></div>
+    <div class="toolbar"><b>回答</b><button id="answerUp" aria-label="向上滚动回答">上移</button><button id="answerDown" aria-label="向下滚动回答">下移</button><button id="pin">固定答案</button><button id="speak">朗读</button><button id="halt" hidden>停止生成</button></div>
     <p id="asked"></p>
-    <pre id="answer" class="ph">（按 Ctrl+Shift+L 获取模型回答）</pre>
+    <div id="answer" class="ph">（按 Ctrl+Shift+L 获取模型回答）</div>
 
     </div>
     <section id="voice" class="view pane" hidden><h2>语音转写</h2><div id="voiceControls"></div>
@@ -236,6 +237,7 @@
 
     window.ocrBridge.onStatus(({ running }) => {
       if (running) {
+        document.getElementById('desk').classList.remove('compact-answer');
         selectable = false;
         updateSelection();
         statusEl.textContent = '正在识别屏幕…';
@@ -259,14 +261,17 @@
       }
     });
     window.llmBridge.onResult((res) => {
-      window.displayInterviewAnswer(res.question || '', res.ok ? res.answer : ('请求失败：' + res.error));
+      window.displayInterviewAnswer(res.question || '', res.ok ? res.answer : ('请求失败：' + res.error), res.ok, res.mode);
       statusEl.textContent = res.ok ? ('回答完成，' + res.ms + ' ms ' + (res.historyWarning || '')) : '';
     });
 
     // 全局快捷键翻页：不依赖窗口焦点
-    window.llmBridge.onScroll(({ dir }) => {
-      answerEl.scrollBy({ top: dir * answerEl.clientHeight * 0.9, behavior: 'smooth' });
-    });
+    function scrollAnswer(dir) {
+      answerEl.scrollBy(0, dir * Math.min(48, Math.max(1, Math.round(answerEl.clientHeight / 3))));
+    }
+    window.llmBridge.onScroll(({ dir }) => scrollAnswer(dir));
+    document.getElementById('answerUp').onclick = () => scrollAnswer(-1);
+    document.getElementById('answerDown').onclick = () => scrollAnswer(1);
 
     // 透明度切换的反馈
     window.uiBridge.onOpacity(({ value }) => {
@@ -390,6 +395,8 @@
       }
     });
   </script>
+  <script src="node_modules/katex/dist/katex.min.js"></script>
+  <script src="answer-format.js"></script>
   <script src="workspace-ui.js"></script>
   <script src="voice-ui.js"></script>
   <script src="library-ui.js"></script>

@@ -34,3 +34,13 @@ summary { cursor:pointer; }
 #peerControls[hidden] {display:none}
 
 #cameraVideo {width:100%;max-height:240px;object-fit:contain}
+
+#desk.compact-answer #result, #desk.compact-answer #splitter { display:none; }
+#desk.compact-answer #answer { flex-grow:1 !important; }
+#desk #answer { font:13px/1.88 system-ui,sans-serif; letter-spacing:.025em; color:#79dfc4; word-break:normal; overflow-wrap:anywhere; }
+#answer p, #answer li { font:inherit; color:inherit; }
+#answer p, #answer ul, #answer ol, #answer pre { margin:0 0 8px; }
+#answer pre { white-space:pre-wrap; padding:6px 9px; border-left:2px solid #709e90; }
+#answer code { font:12.5px/1.8 ui-monospace,Menlo,Consolas,monospace; }
+#answer strong { color:#ffdf9e; }
+#answer .code-language { display:block; font-size:11px; color:#a2bfb7; }

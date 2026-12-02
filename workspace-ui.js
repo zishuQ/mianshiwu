@@ -37,12 +37,17 @@
   };
   $('cameraTools').ontoggle = () => { if (!$('cameraTools').open) stopPreview(); };
   document.addEventListener('visibilitychange', () => { if (document.hidden) stopPreview(); });
-  let latest = null, pinned = false;
-  window.displayInterviewAnswer = (question, answer) => {
-    latest = { question, answer };
+  let latest = null, pinned = false, spokenAnswer = '';
+  window.displayInterviewAnswer = (question, answer, complete = false, mode) => {
+    latest = { question, answer, complete, mode };
     if (pinned) return;
     $('asked').textContent = question;
-    $('answer').textContent = answer || '正在生成…';
+    spokenAnswer = answer;
+    if (complete) window.renderAnswer($('answer'), answer);
+    else $('answer').textContent = answer || '正在生成…';
+    if (complete && mode === 'vision' && $('result').classList.contains('ph')) {
+      $('desk').classList.add('compact-answer');
+    }
     $('answer').classList.remove('ph');
   };
   window.interview.onChunk(({ question, answer }) => window.displayInterviewAnswer(question, answer));
@@ -52,14 +57,14 @@
     pinned = !pinned;
     $('pin').textContent = pinned ? '解除固定' : '固定答案';
     $('pin').setAttribute('aria-pressed', String(pinned));
-    if (!pinned && latest) window.displayInterviewAnswer(latest.question, latest.answer);
+    if (!pinned && latest) window.displayInterviewAnswer(latest.question, latest.answer, latest.complete, latest.mode);
   };
   $('speak').onclick = () => {
     const speech = window.speechSynthesis;
     if (!speech) return setStatus('此设备没有语音朗读');
     if (speech.speaking) { speech.cancel(); return; }
-    if (!$('answer').classList.contains('ph')) {
-      const phrase = new SpeechSynthesisUtterance($('answer').textContent);
+    if (spokenAnswer) {
+      const phrase = new SpeechSynthesisUtterance(spokenAnswer);
       phrase.lang = $('optLanguage').value === 'English' ? 'en-US' : 'zh-CN';
       phrase.onerror = () => setStatus('朗读未完成，请检查系统语音');
       speech.speak(phrase);

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, globalShortcut, desktopCapturer, screen, ipcMain, safeStorage, session, dialog, clipboard, shell } = require('electron');
+const { app, BrowserWindow, globalShortcut, desktopCapturer, screen, ipcMain, systemPreferences, safeStorage, session, dialog, clipboard, shell } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 
@@ -77,13 +77,23 @@ async function captureScreenPng() {
     width: Math.round(display.size.width * display.scaleFactor),
     height: Math.round(display.size.height * display.scaleFactor)
   };
-  const sources = await desktopCapturer.getSources({
-    types: ['screen'],
-    thumbnailSize: physical,
-    fetchWindowIcons: false
-  });
-  const src = sources.find((s) => String(s.display_id) === String(display.id)) || (sources.length === 1 ? sources[0] : null);
-  if (!src) throw new Error('no screen source found');
+  let sources;
+  try {
+    sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: physical, fetchWindowIcons: false });
+  } catch (error) {
+    if (process.platform === 'darwin') {
+      const access = systemPreferences.getMediaAccessStatus('screen');
+      if (access === 'restricted') throw new Error('设备策略限制了屏幕录制，请联系管理员。');
+      if (access === 'denied' || access === 'not-determined') {
+        const name = app.isPackaged ? app.getName() : 'Electron';
+        throw new Error(`请在「系统设置 → 隐私与安全性 → 屏幕与系统音频录制」允许 ${name}，然后重启应用。`);
+      }
+    }
+    throw error;
+  }
+  const src = sources.find(s => String(s.display_id) === String(display.id)) ||
+    (sources.length === 1 && screen.getAllDisplays().length === 1 ? sources[0] : null);
+  if (!src || src.thumbnail.isEmpty()) throw new Error('无法截取所选显示器，请检查显示器和录屏权限。');
   return src.thumbnail.toPNG();
 }
 
@@ -197,7 +207,7 @@ async function runLlm({ selection, text, mode = 'interview', suppliedImage, remo
       if (saved === false) historyWarning = '当前会话已删除，本题未保存';
     }
     catch { historyWarning = '本题未保存到历史记录'; }
-    const result = { ok: true, question, answer, ms: Date.now() - t0, counts, historyWarning };
+    const result = { ok: true, mode, question, answer, ms: Date.now() - t0, counts, historyWarning };
     share.publish({ question, answer, status: '已完成' });
     sendToRenderer('llm-result', result);
     return result;
@@ -343,7 +353,6 @@ if (!app.requestSingleInstanceLock()) {
     registerLibraryIpc({ ipcMain, dialog, getWindow: () => win, library });
     voiceService = registerVoice({ ipcMain, app, safeStorage, session, desktopCapturer, getWindow: () => win, loadModelConfig: () => configStore.forRequest() });
     createWindow();
-    engine.warmup().catch(err => console.error('[ocr] warmup:', err.message));
   });
 }
 
